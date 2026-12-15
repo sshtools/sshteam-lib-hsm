@@ -46,6 +46,7 @@
         <sshteam-lib.version>0.0.3-SNAPSHOT</sshteam-lib.version>
         <jadaptive-hsm.version>0.0.3-SNAPSHOT</jadaptive-hsm.version>
         <surefire.argLine>-Dnet.bytebuddy.experimental=true</surefire.argLine>
+        <junit.version>5.11.4</junit.version>
     </properties>
 
     <repositories>
@@ -85,6 +86,13 @@
             <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-core</artifactId>
             <version>3.1.8</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${junit.version}</version>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 

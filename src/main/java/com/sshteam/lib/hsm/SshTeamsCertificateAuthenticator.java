@@ -2,6 +2,7 @@ package com.sshteam.lib.hsm;
 
 import java.io.IOException;
 
+import com.sshteam.lib.SshteamHttpClient.SshteamApiException;
 import com.sshtools.client.PublicKeyAuthenticator;
 import com.sshtools.common.publickey.SshKeyPairGenerator;
 import com.sshtools.common.publickey.SshKeyUtils;
@@ -20,7 +21,6 @@ public final class SshTeamsCertificateAuthenticator extends PublicKeyAuthenticat
 
     private SshKeyPair keyPair;
     private SshPublicKey certificatePublicKey;
-    private boolean used;
 
     public SshTeamsCertificateAuthenticator(SshTeamsService sshTeamService, String preferredServerUrl, boolean ignoreSslTrust,
             String certificateType, String timezone) {
@@ -32,16 +32,15 @@ public final class SshTeamsCertificateAuthenticator extends PublicKeyAuthenticat
     }
 
     @Override
-    protected void onStartAuthentication(Connection<com.sshtools.client.SshClientContext> con) {
-        used = false;
+    protected void onStartAuthentication(Connection<com.sshtools.client.SshClientContext> con) throws IOException, SshException {
         certificatePublicKey = null;
         keyPair = null;
         try {
             String effectiveType = normalizeCertificateType(certificateType);
-            keyPair = "RSA".equals(effectiveType)
+            SshKeyPair kp = "RSA".equals(effectiveType)
                     ? SshKeyPairGenerator.generateKeyPair(SshKeyPairGenerator.SSH2_RSA, 3072)
                     : SshKeyPairGenerator.generateKeyPair(SshKeyPairGenerator.ED25519);
-            String publicKey = SshKeyUtils.getOpenSSHFormattedKey(keyPair.getPublicKey()).trim();
+            String publicKey = SshKeyUtils.getOpenSSHFormattedKey(kp.getPublicKey()).trim();
             String serverFingerprint = resolveServerFingerprint(con.getHostKey());
             String certificate = sshTeamService.requestCertificate(
                     preferredServerUrl,
@@ -52,18 +51,28 @@ public final class SshTeamsCertificateAuthenticator extends PublicKeyAuthenticat
                     effectiveType,
                     timezone);
             certificatePublicKey = SshKeyUtils.getPublicKey(certificate);
+            keyPair = kp;
+        }
+        catch(SshteamApiException e) {
+        	// Rejected
+        }
+        catch (SshException | IOException e) {
+            throw e;
         }
         catch (Exception e) {
-            e.printStackTrace();
-            certificatePublicKey = null;
-            keyPair = null;
+            throw new IOException("Failed to obtain SSH certificate", e);
         }
     }
 
     @Override
     protected SshPublicKey getNextKey() throws IOException {
-        used = true;
-        return certificatePublicKey;
+    	try {
+    		return certificatePublicKey;
+    	}
+    	finally {
+			certificatePublicKey = null;
+		}
+        
     }
 
     @Override
@@ -73,7 +82,7 @@ public final class SshTeamsCertificateAuthenticator extends PublicKeyAuthenticat
 
     @Override
     protected boolean hasCredentialsRemaining() {
-        return !used && certificatePublicKey != null && keyPair != null;
+        return certificatePublicKey != null;
     }
 
     private static String normalizeCertificateType(String value) {

@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.ServiceLoader;
 
 import com.sshteam.lib.DeviceCredentials;
 import com.sshteam.lib.DpopSigner;
@@ -20,12 +21,21 @@ import tools.jackson.databind.JsonNode;
 public final class SshTeamsService {
 
     private final SshTeamsDeviceStore store;
+    private final List<SshTeamServiceExtension> extensions = new ArrayList<>();
 
     public SshTeamsService(SshTeamsDeviceStore store) {
         this.store = store;
         ensureBouncyCastleProvider();
+        ServiceLoader.load(SshTeamServiceExtension.class).forEach(extensions::add);
     }
     
+    public <T extends SshTeamServiceExtension> Optional<T> getExtension(Class<T> extensionClass) {
+    	return extensions.stream()
+				.filter(extensionClass::isInstance)
+				.map(extensionClass::cast)
+				.findFirst();
+	}
+
     private static void ensureBouncyCastleProvider() {
         if (Security.getProvider("BC") != null) {
             return;
@@ -38,6 +48,42 @@ public final class SshTeamsService {
         catch (Exception e) {
             throw new IllegalStateException("Failed to load Bouncy Castle provider", e);
         }
+    }
+
+    /** Pending device secrets stay inside this process. */
+    public final class Enrollment {
+        private final RegistrationResult pending;
+        private boolean finished;
+
+        public Enrollment(RegistrationResult pending) {
+            this.pending = pending;
+        }
+
+        public String verificationUri() {
+            return pending.verificationUri;
+        }
+
+        public synchronized String poll() throws Exception {
+            if (finished) throw new IllegalStateException("Enrollment finished");
+            synchronized (SshTeamsService.this) {
+                var result = pollRegistration(pending.server, "sshteam-cli", pending.deviceCode,
+                        pending.verificationUri, pending.userCode, 5, 5, false, true);
+                finished = !"authorization_pending".equals(result.status);
+                return result.status;
+            }
+        }
+    }
+
+    public Enrollment enroll(String server, String device) throws Exception {
+        var uri = java.net.URI.create(server);
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null
+                || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null)
+            throw new IllegalArgumentException("Expected an HTTPS SSH Teams server");
+        return new Enrollment(register(server, "sshteam-cli", "signing", device, 5, 5, false, false, true));
+    }
+
+    public Optional<String> registeredServer() throws Exception {
+        return store.getDefaultServer().filter(this::isRegistered);
     }
 
     public RegistrationResult register(String serverUrl, String clientId, String scope, String deviceName,
@@ -81,8 +127,7 @@ public final class SshTeamsService {
         SshteamHttpClient client = new SshteamHttpClient(normalizedServerUrl, ignoreSslTrust);
         DpopSigner signer = DpopSigner.generate();
 
-//        long waitBudgetMs = Math.max(5, maxWaitSeconds) * 1000L;
-        long waitBudgetMs = maxWaitSeconds * 1000L;
+        long waitBudgetMs = Math.max(5, maxWaitSeconds) * 1000L;
         long deadline = System.currentTimeMillis() + waitBudgetMs;
 
         JsonNode tokenResponse = null;
@@ -180,7 +225,7 @@ public final class SshTeamsService {
         return client.revokeDevice(deviceId, accessToken, dpopProof);
     }
 
-    String requestCertificate(String preferredServerUrl, boolean ignoreSslTrust, String principal,
+    public String requestCertificate(String preferredServerUrl, boolean ignoreSslTrust, String principal,
             String serverFingerprint, String publicKey, String certificateType, String timezone) throws Exception {
         String resolvedServer = resolveServer(preferredServerUrl);
         DpopSigner signer = store.loadDpopSigner(resolvedServer);
@@ -269,6 +314,18 @@ public final class SshTeamsService {
             this.keyId = keyId;
             this.defaultServerUpdated = defaultServerUpdated;
         }
+        
+        public String keyId() {
+        	return keyId;
+        }
+        
+        public Boolean defaultServerUpdated() {
+			return defaultServerUpdated;
+		}
+        
+        public Long accessTokenExpiresAt() {
+			return accessTokenExpiresAt;
+		}
 
 		public String deviceCode() {
 			return deviceCode;
