@@ -1,0 +1,44 @@
+{
+  "reflection": [
+    {
+      "type": "com.sshteam.lib.hsm.AbstractDeviceStore$DefaultsRecord",
+      "fields": [
+        {
+          "name": "defaultServer"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.sshteam.lib.hsm.AbstractDeviceStore$StoredCredentials",
+      "fields": [
+        {
+          "name": "accessToken"
+        },
+        {
+          "name": "accessTokenExpiresAt"
+        },
+        {
+          "name": "keyId"
+        },
+        {
+          "name": "refreshToken"
+        },
+        {
+          "name": "serverUrl"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    }
+  ]
+}

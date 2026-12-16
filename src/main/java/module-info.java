@@ -7,6 +7,7 @@ module com.sshteam.lib.hsm {
 	requires tools.jackson.databind;
 	requires com.sshtools.synergy.client;
 	exports com.sshteam.lib.hsm;
+	opens com.sshteam.lib.hsm to tools.jackson.databind;
 	
 	uses SshTeamServiceExtension;
 }
