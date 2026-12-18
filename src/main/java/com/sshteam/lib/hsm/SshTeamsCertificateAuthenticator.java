@@ -1,6 +1,7 @@
 package com.sshteam.lib.hsm;
 
 import java.io.IOException;
+import java.util.function.Consumer;
 
 import com.sshteam.lib.SshteamHttpClient.SshteamApiException;
 import com.sshtools.client.PublicKeyAuthenticator;
@@ -18,17 +19,24 @@ public final class SshTeamsCertificateAuthenticator extends PublicKeyAuthenticat
     private final boolean ignoreSslTrust;
     private final String certificateType;
     private final String timezone;
+    private final Consumer<SshPublicKey> attemptedKey;
 
     private SshKeyPair keyPair;
     private SshPublicKey certificatePublicKey;
 
     public SshTeamsCertificateAuthenticator(SshTeamsService sshTeamService, String preferredServerUrl, boolean ignoreSslTrust,
             String certificateType, String timezone) {
+        this(sshTeamService, preferredServerUrl, ignoreSslTrust, certificateType, timezone, null);
+    }
+
+    public SshTeamsCertificateAuthenticator(SshTeamsService sshTeamService, String preferredServerUrl, boolean ignoreSslTrust,
+            String certificateType, String timezone, Consumer<SshPublicKey> attemptedKey) {
         this.sshTeamService = sshTeamService;
         this.preferredServerUrl = preferredServerUrl;
         this.ignoreSslTrust = ignoreSslTrust;
         this.certificateType = certificateType;
         this.timezone = timezone;
+        this.attemptedKey = attemptedKey;
     }
 
     @Override
@@ -66,13 +74,18 @@ public final class SshTeamsCertificateAuthenticator extends PublicKeyAuthenticat
 
     @Override
     protected SshPublicKey getNextKey() throws IOException {
-    	try {
-    		return certificatePublicKey;
-    	}
-    	finally {
-			certificatePublicKey = null;
-		}
-        
+        SshPublicKey certificate = certificatePublicKey;
+        certificatePublicKey = null;
+        if (certificate != null && attemptedKey != null) {
+            SshPublicKey publicKey = keyPair.getPublicKey();
+            try {
+                attemptedKey.accept(publicKey);
+            }
+            catch (RuntimeException ignored) {
+                // Authentication must not be affected by an observer failure.
+            }
+        }
+        return certificate;
     }
 
     @Override
